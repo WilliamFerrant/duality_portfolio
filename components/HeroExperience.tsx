@@ -199,8 +199,8 @@ function createInkTextures(): TextureSet {
     context.restore();
   };
 
-  drawDot(blackContext, center, center - radius * 0.5, "#f2efe8", 3);
-  drawDot(whiteContext, center, center + radius * 0.5, "#080808", 9);
+  drawDot(blackContext, center, center + radius * 0.5, "#f2efe8", 3);
+  drawDot(whiteContext, center, center - radius * 0.5, "#080808", 9);
 
   // Loose ink drops extend the mark beyond its circular footprint.
   const addSplashes = (context: CanvasRenderingContext2D, color: string, seed: number) => {
@@ -277,22 +277,17 @@ const fragmentShader = [
   "  f = f * f * (3.0 - 2.0 * f);",
   "  return mix(mix(hash(i), hash(i + vec2(1.0,0.0)), f.x), mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), f.x), f.y);",
   "}",
-  "float fbm(vec2 p){",
-  "  float value = 0.0; float amplitude = 0.5;",
-  "  for(int i=0;i<4;i++){ value += noise(p) * amplitude; p *= 2.03; amplitude *= 0.5; }",
-  "  return value;",
-  "}",
   "float revealMask(float progress, float order, float roughness){",
   "  float edge = 0.006 + roughness * 0.009;",
   "  return 1.0 - smoothstep(progress - edge, progress + edge, order);",
   "}",
   "void main(){",
   "  vec2 p = (vUv - 0.5) * 2.0;",
-  "  float field = fbm(vUv * 9.0) - 0.5;",
+  "  float field = noise(vUv * vec2(8.0, 5.0)) - 0.5;",
   "  float grain = texture2D(uGrain, vUv * 5.0).r - 0.5;",
   "  float angle = atan(p.y, p.x);",
   "  float order = fract((1.5707963 - angle) / 6.2831853 + field * 0.075 + grain * 0.014);",
-  "  float roughness = fbm(vUv * 28.0);",
+  "  float roughness = noise(vUv * vec2(31.0, 19.0));",
   "  vec4 blackInk = texture2D(uBlack, vUv);",
   "  vec4 whiteInk = texture2D(uWhite, vUv);",
   "  float blackAlpha = blackInk.a * revealMask(uRevealBlack, order, roughness);",
@@ -315,11 +310,10 @@ const backdropFragmentShader = [
   "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
   "  return mix(mix(hash(i), hash(i + vec2(1.0,0.0)), f.x), mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), f.x), f.y);",
   "}",
-  "float fbm(vec2 p){ float value = 0.0; float amplitude = 0.5; for(int i=0;i<5;i++){ value += noise(p) * amplitude; p *= 2.02; amplitude *= 0.5; } return value; }",
   "void main(){",
   "  vec2 uv = vUv;",
-  "  float broadWash = (fbm(uv * vec2(3.4, 6.2)) - 0.5) * 0.36;",
-  "  float fineWash = (fbm(uv * vec2(17.0, 25.0)) - 0.5) * 0.09;",
+  "  float broadWash = (noise(uv * vec2(4.0, 7.0)) - 0.5) * 0.42;",
+  "  float fineWash = (noise(uv * vec2(21.0, 29.0)) - 0.5) * 0.11;",
   "  float edgeField = uv.x + broadWash + fineWash + sin(uv.y * 9.0) * 0.022;",
   "  float boundary = 1.38 - uDark * 1.72;",
   "  float inkSpread = smoothstep(boundary - 0.025, boundary + 0.025, edgeField);",
@@ -336,10 +330,10 @@ export function HeroExperience() {
   const rootRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const introRef = useRef<HTMLDivElement>(null);
-  const frontendRef = useRef<HTMLDivElement>(null);
-  const backendRef = useRef<HTMLDivElement>(null);
-  const endingRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLDivElement | null>(null);
+  const frontendRef = useRef<HTMLDivElement | null>(null);
+  const backendRef = useRef<HTMLDivElement | null>(null);
+  const endingRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
