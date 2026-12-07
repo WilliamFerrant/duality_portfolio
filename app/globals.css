@@ -27,8 +27,9 @@ a { color: inherit; text-decoration: none; }
   height: 480vh;
   background: var(--paper);
 }
-.hero-stage {
-  position: relative;
+ .hero-stage {
+  position: sticky;
+  top: 0;
   width: 100%;
   height: 100svh;
   min-height: 620px;
@@ -209,6 +210,7 @@ a { color: inherit; text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-scroll { height: 100svh; }
+  .hero-stage { position: relative; }
   .scroll-indicator { display: none; }
   .site-nav nav a { transition: none; }
 }
