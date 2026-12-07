@@ -162,7 +162,7 @@ function createInkTextures(): TextureSet {
     context.lineCap = "round";
     context.globalAlpha = 0.20;
     context.lineWidth = 13;
-    if (whiteLobe) context.stroke(whiteShape, "evenodd");
+    if (whiteLobe) context.stroke(whiteShape);
     else context.stroke(blackShape);
     context.globalAlpha = 0.38;
     context.lineWidth = 2.2;
@@ -429,6 +429,15 @@ export function HeroExperience() {
     gsap.ticker.lagSmoothing(0);
 
     const context = gsap.context(() => {
+      if (reducedMotion) {
+        uniforms.uRevealBlack.value = 1;
+        uniforms.uRevealWhite.value = 1;
+        stage.style.backgroundColor = "#080808";
+        stage.style.color = "#f0eee8";
+        gsap.set(endingRef.current, { autoAlpha: 1, y: 0 });
+        return;
+      }
+
       gsap.set([frontendRef.current, backendRef.current, endingRef.current], {
         autoAlpha: 0,
         y: 20,
@@ -450,6 +459,7 @@ export function HeroExperience() {
 
       timeline
         .to(uniforms.uRevealBlack, { value: 1, duration: 0.46 }, 0.03)
+        .to(introRef.current, { autoAlpha: 0, y: -18, duration: 0.08 }, 0.38)
         .to(frontendRef.current, { autoAlpha: 1, y: 0, duration: 0.07 }, 0.28)
         .to(frontendRef.current, { autoAlpha: 0, y: -14, duration: 0.06 }, 0.43)
         .to(stage, { backgroundColor: "#080808", color: "#f0eee8", duration: 0.22 }, 0.44)
@@ -466,15 +476,6 @@ export function HeroExperience() {
       if (!document.hidden) render();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-
-    if (reducedMotion) {
-      uniforms.uRevealBlack.value = 1;
-      uniforms.uRevealWhite.value = 1;
-      stage.style.backgroundColor = "#080808";
-      stage.style.color = "#f0eee8";
-      gsap.set(endingRef.current, { autoAlpha: 1, y: 0 });
-      render();
-    }
 
     return () => {
       disposed = true;
