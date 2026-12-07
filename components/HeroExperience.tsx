@@ -29,206 +29,233 @@ const random = (seed: number) => {
   return value - Math.floor(value);
 };
 
+function yinYangPath(cx: number, cy: number, radius: number, black: boolean) {
+  const path = new Path2D();
+  const innerRadius = radius / 2;
+
+  // Same balanced S-curve geometry as the reference: one outer circle,
+  // then the two opposing half-circles that form the flowing divide.
+  path.moveTo(cx, cy - radius);
+  path.arc(cx, cy, radius, -Math.PI / 2, Math.PI / 2, black);
+  path.arc(cx, cy + innerRadius, innerRadius, Math.PI / 2, -Math.PI / 2, true);
+  path.arc(cx, cy - innerRadius, innerRadius, Math.PI / 2, -Math.PI / 2, false);
+  path.closePath();
+  return path;
+}
+
 function createInkTextures(): TextureSet {
-  const size = INK_TEXTURE_SIZE;
+  const size = 1400;
   const center = size / 2;
-  const radius = INK_RADIUS;
+  const radius = 485;
+
   const makeCanvas = () => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     return canvas;
   };
-  const blackCanvas = makeCanvas();
-  const whiteCanvas = makeCanvas();
 
-  const blackContext = blackCanvas.getContext("2d", { alpha: true });
-  const whiteContext = whiteCanvas.getContext("2d", { alpha: true });
-  if (!blackContext || !whiteContext) throw new Error("Unable to create ink textures");
-
-  // A deliberately uneven S-curve, painted into a raster texture instead of a vector logo.
-  const blackShape = new Path2D();
-  blackShape.moveTo(center + 4, center - radius);
-  blackShape.bezierCurveTo(
-    center + radius * 0.58, center - radius * 1.035,
-    center + radius * 1.035, center - radius * 0.57,
-    center + radius * 0.99, center + radius * 0.015,
-  );
-  blackShape.bezierCurveTo(
-    center + radius * 0.96, center + radius * 0.57,
-    center + radius * 0.57, center + radius * 0.95,
-    center + radius * 0.015, center + radius,
-  );
-  blackShape.bezierCurveTo(
-    center - radius * 0.39, center + radius * 0.965,
-    center - radius * 0.46, center + radius * 0.55,
-    center - radius * 0.19, center + radius * 0.315,
-  );
-  blackShape.bezierCurveTo(
-    center + radius * 0.105, center + radius * 0.055,
-    center + radius * 0.49, center + radius * 0.105,
-    center + radius * 0.425, center - radius * 0.235,
-  );
-  blackShape.bezierCurveTo(
-    center + radius * 0.36, center - radius * 0.56,
-    center + radius * 0.12, center - radius * 0.82,
-    center + 4, center - radius,
-  );
-  blackShape.closePath();
-
-  const whiteShape = new Path2D();
-  whiteShape.arc(center, center, radius, 0, Math.PI * 2);
-  // Even-odd fill leaves the black lobe as a transparent negative space.
-  whiteShape.addPath(blackShape);
-
-  function pigment(
-    context: CanvasRenderingContext2D,
-    color: string,
-    seed: number,
-    whiteLobe: boolean,
-  ) {
-    context.save();
-    context.fillStyle = color;
-    context.globalAlpha = 0.985;
-    if (whiteLobe) {
-      context.fill(whiteShape, "evenodd");
-    } else {
-      context.fill(blackShape);
-    }
-
-    context.save();
-    context.clip(whiteLobe ? whiteShape : blackShape, "evenodd");
-
-    // Broad broken washes follow curved paths rather than creating parallel scan lines.
-    for (let index = 0; index < 94; index++) {
-      const angle = random(seed + index * 2.7) * Math.PI * 2;
-      const orbit = radius * (0.25 + random(seed + index * 4.1) * 0.62);
-      const x = center + Math.cos(angle) * orbit;
-      const y = center + Math.sin(angle) * orbit;
-      const sweep = (random(seed + index * 6.3) - 0.5) * 1.1;
-      const length = 70 + random(seed + index * 8.2) * 360;
-      context.beginPath();
-      context.moveTo(x - Math.cos(angle + sweep) * length * 0.5, y - Math.sin(angle + sweep) * length * 0.5);
-      context.quadraticCurveTo(
-        x + Math.cos(angle + Math.PI / 2) * (random(index + seed) - 0.5) * 42,
-        y + Math.sin(angle + Math.PI / 2) * (random(index + seed * 2) - 0.5) * 42,
-        x + Math.cos(angle + sweep) * length * 0.5,
-        y + Math.sin(angle + sweep) * length * 0.5,
-      );
-      context.strokeStyle = color;
-      context.lineCap = "round";
-      context.lineWidth = 2 + random(seed + index * 3.3) * (index % 8 === 0 ? 34 : 13);
-      context.globalAlpha = 0.035 + random(seed + index * 11) * 0.095;
-      context.stroke();
-    }
-
-    // Bristle fibres: varied lengths, pressure and direction, baked once into the texture.
-    for (let index = 0; index < 3100; index++) {
-      const angle = random(seed * 2 + index * 1.7) * Math.PI * 2;
-      const r = radius * Math.sqrt(random(seed * 3 + index * 2.1));
-      const x = center + Math.cos(angle) * r;
-      const y = center + Math.sin(angle) * r;
-      const length = 5 + random(seed + index * 5.3) * (index % 17 === 0 ? 74 : 29);
-      const tangent = angle + Math.PI / 2 + (random(index + seed) - 0.5) * 0.55;
-      context.beginPath();
-      context.moveTo(x, y);
-      context.quadraticCurveTo(
-        x + Math.cos(tangent) * length * 0.46,
-        y + Math.sin(tangent) * length * 0.46,
-        x + Math.cos(tangent) * length,
-        y + Math.sin(tangent) * length,
-      );
-      context.strokeStyle = color;
-      context.lineWidth = 0.5 + random(seed + index * 9.2) * (index % 13 === 0 ? 5 : 2);
-      context.globalAlpha = 0.025 + random(seed * 4 + index * 3.1) * 0.13;
-      context.stroke();
-    }
-
-    // Pigment pools and paper breaks soften the silhouette.
-    for (let index = 0; index < 1800; index++) {
-      const angle = random(seed * 5 + index) * Math.PI * 2;
-      const distance = radius * (0.84 + random(seed + index * 2) * 0.18);
-      const x = center + Math.cos(angle) * distance;
-      const y = center + Math.sin(angle) * distance;
-      const size = 0.5 + random(seed + index * 4) * (index % 25 === 0 ? 8 : 2.3);
-      context.beginPath();
-      context.ellipse(x, y, size * 1.7, size, angle, 0, Math.PI * 2);
-      context.fillStyle = color;
-      context.globalAlpha = 0.08 + random(seed + index * 7) * 0.28;
-      context.fill();
-    }
-
-    context.restore();
-
-    // A soft loaded edge with broken, dry-brush fragments.
-    context.save();
-    context.strokeStyle = color;
-    context.lineCap = "round";
-    context.globalAlpha = 0.20;
-    context.lineWidth = 13;
-    if (whiteLobe) context.stroke(whiteShape);
-    else context.stroke(blackShape);
-    context.globalAlpha = 0.38;
-    context.lineWidth = 2.2;
-    if (whiteLobe) context.stroke(whiteShape);
-    else context.stroke(blackShape);
-    context.restore();
-    context.restore();
-  }
-
-  pigment(blackContext, "#080808", 17, false);
-  pigment(whiteContext, "#f2efe8", 83, true);
-
-  const drawDot = (
-    context: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    color: string,
-    seed: number,
-  ) => {
-    context.save();
-    context.fillStyle = color;
-    context.globalAlpha = 0.98;
-    context.beginPath();
+  const makeDots = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number, seed: number) => {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath();
     for (let index = 0; index <= 100; index++) {
       const angle = (index / 100) * Math.PI * 2;
-      const r = 65 + Math.sin(angle * 7 + seed) * 2 + (random(index + seed) - 0.5) * 3;
+      const r = radius / 8 * (1 + Math.sin(angle * 7 + seed) * 0.025 + (random(seed + index) - 0.5) * 0.035);
       const px = x + Math.cos(angle) * r;
       const py = y + Math.sin(angle) * r;
-      if (index === 0) context.moveTo(px, py);
-      else context.lineTo(px, py);
+      if (index === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
     }
-    context.closePath();
-    context.fill();
-    context.restore();
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   };
 
-  drawDot(blackContext, center, center + radius * 0.5, "#f2efe8", 3);
-  drawDot(whiteContext, center, center - radius * 0.5, "#080808", 9);
+  const paintLobe = (
+    output: HTMLCanvasElement,
+    path: Path2D,
+    color: string,
+    seed: number,
+    dot: { x: number; y: number } | null,
+  ) => {
+    const paintCanvas = makeCanvas();
+    const ctx = paintCanvas.getContext("2d", { alpha: true });
+    const outputContext = output.getContext("2d", { alpha: true });
+    if (!ctx || !outputContext) throw new Error("Unable to create brush texture");
 
-  // Loose ink drops extend the mark beyond its circular footprint.
-  const addSplashes = (context: CanvasRenderingContext2D, color: string, seed: number) => {
-    context.save();
-    context.fillStyle = color;
-    for (let index = 0; index < 155; index++) {
-      const angle = random(seed + index * 2) * Math.PI * 2;
-      const distance = radius * (1.01 + random(seed + index * 5) * 0.22);
+    // Diffuse wet underpainting. This is deliberately not a crisp filled vector.
+    ctx.save();
+    ctx.filter = "blur(24px)";
+    ctx.globalAlpha = 0.19;
+    ctx.fillStyle = color;
+    ctx.fill(path);
+    ctx.restore();
+
+    ctx.save();
+    ctx.clip(path);
+
+    const wash = ctx.createRadialGradient(
+      center - radius * 0.12,
+      center - radius * 0.2,
+      radius * 0.06,
+      center,
+      center,
+      radius * 1.08,
+    );
+    wash.addColorStop(0, color === "#080808" ? "rgba(8,8,8,0.28)" : "rgba(252,251,248,0.28)");
+    wash.addColorStop(0.7, color === "#080808" ? "rgba(8,8,8,0.12)" : "rgba(252,251,248,0.12)");
+    wash.addColorStop(1, color === "#080808" ? "rgba(8,8,8,0.035)" : "rgba(252,251,248,0.035)");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, size, size);
+
+    // Concentric brush passes give the Yin-Yang the broad circular flow of hand painting.
+    const shells = 12;
+    const fibresPerShell = 30;
+    for (let shell = 0; shell < shells; shell++) {
+      const outer = radius * (1 - shell / shells);
+      const inner = radius * (1 - (shell + 1) / shells);
+      const bandWidth = outer - inner;
+      const direction = shell % 2 === 0 ? 1 : -1;
+
+      // A low-density loaded-brush wash underneath the individual bristles.
+      for (let under = 0; under < 2; under++) {
+        const base = inner + bandWidth * (0.25 + under * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(center, center, base, base * (0.994 + random(seed + shell * 9 + under) * 0.012), 0, 0, Math.PI * 2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = bandWidth * (0.42 + random(seed + shell * 17 + under) * 0.22);
+        ctx.globalAlpha = 0.045 + random(seed + shell * 21 + under) * 0.075;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      for (let fibre = 0; fibre < fibresPerShell; fibre++) {
+        const fibreSeed = seed + shell * 137 + fibre * 7.31;
+        const base = inner + bandWidth * random(fibreSeed);
+        const width = radius * (0.009 + random(fibreSeed + 1) * 0.021);
+        const phase = random(fibreSeed + 2) * Math.PI * 2;
+        const startAngle = random(fibreSeed + 3) * Math.PI * 2;
+        const sweep = direction * (Math.PI * 2) * (0.91 + random(fibreSeed + 4) * 0.12);
+        const chunks = 3;
+
+        for (let chunk = 0; chunk < chunks; chunk++) {
+          const s0 = chunk / chunks;
+          const s1 = (chunk + 1) / chunks;
+          const mid = (s0 + s1) * 0.5;
+          ctx.beginPath();
+
+          for (let step = 0; step <= 16; step++) {
+            const t = s0 + ((s1 - s0) * step) / 16;
+            const angle = startAngle + sweep * t;
+            const wobble = radius * 0.0038 * Math.sin(angle * (2 + shell % 3) + phase);
+            const r = base + wobble;
+            const x = center + Math.cos(angle) * r;
+            const y = center + Math.sin(angle) * r;
+            if (step === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+
+          const pressure = 0.42 + 0.58 * Math.sin(Math.PI * mid);
+          ctx.lineWidth = width * pressure;
+          ctx.globalAlpha = (0.075 + random(fibreSeed + chunk * 11) * 0.19) * (1 - 0.48 * mid ** 3);
+          ctx.strokeStyle = color;
+          ctx.lineCap = "round";
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Dry-brush gaps: short broken streaks that let the paper show through.
+    ctx.globalCompositeOperation = "destination-out";
+    for (let index = 0; index < 620; index++) {
+      const itemSeed = seed * 3 + index * 3.17;
+      const angle = random(itemSeed) * Math.PI * 2;
+      const r = radius * Math.sqrt(random(itemSeed + 1));
+      const x = center + Math.cos(angle) * r;
+      const y = center + Math.sin(angle) * r;
+      const length = 8 + random(itemSeed + 2) * 54;
+      const tangent = angle + Math.PI / 2 + (random(itemSeed + 3) - 0.5) * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(tangent) * length, y + Math.sin(tangent) * length);
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 0.5 + random(itemSeed + 4) * 2.8;
+      ctx.globalAlpha = 0.08 + random(itemSeed + 5) * 0.25;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+
+    // Fine pigment pooling and tiny splashes inside the painted body.
+    for (let index = 0; index < 2100; index++) {
+      const itemSeed = seed * 5 + index * 2.43;
+      const angle = random(itemSeed) * Math.PI * 2;
+      const distance = radius * Math.sqrt(random(itemSeed + 1));
       const x = center + Math.cos(angle) * distance;
       const y = center + Math.sin(angle) * distance;
-      const size = 0.7 + random(seed + index * 7) * (index % 12 === 0 ? 7 : 2.2);
-      context.globalAlpha = 0.1 + random(seed + index * 3) * 0.48;
-      context.beginPath();
-      context.ellipse(x, y, size * 1.4, size, angle, 0, Math.PI * 2);
-      context.fill();
+      const spot = 0.5 + random(itemSeed + 2) * (index % 23 === 0 ? 5.5 : 1.7);
+      ctx.beginPath();
+      ctx.ellipse(x, y, spot * 1.6, spot, angle, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.035 + random(itemSeed + 3) * 0.22;
+      ctx.fill();
     }
-    context.restore();
+
+    if (dot) makeDots(ctx, color, dot.x, dot.y, seed + 800);
+
+    ctx.restore();
+
+    // Feather the whole painted mask, then add a wider, very faint wet edge.
+    // The overlap keeps the mark legible while removing the vector-cutout look.
+    outputContext.save();
+    outputContext.globalAlpha = 0.88;
+    outputContext.filter = "blur(2.1px)";
+    outputContext.drawImage(paintCanvas, 0, 0);
+    outputContext.globalAlpha = 0.24;
+    outputContext.filter = "blur(8px)";
+    outputContext.drawImage(paintCanvas, 0, 0);
+    outputContext.restore();
+
+    // A few uneven perimeter flicks break the perfectly round edge.
+    outputContext.save();
+    outputContext.strokeStyle = color;
+    outputContext.lineCap = "round";
+    outputContext.filter = "blur(1.1px)";
+    outputContext.globalAlpha = 0.17;
+    outputContext.lineWidth = 4;
+    outputContext.setLineDash([19, 13, 5, 23, 8, 17]);
+    outputContext.lineDashOffset = seed * 0.71;
+    outputContext.stroke(path);
+    outputContext.restore();
   };
-  addSplashes(blackContext, "#080808", 221);
-  addSplashes(whiteContext, "#f2efe8", 322);
+
+  const blackCanvas = makeCanvas();
+  const whiteCanvas = makeCanvas();
+  const blackPath = yinYangPath(center, center, radius, true);
+  const whitePath = yinYangPath(center, center, radius, false);
+
+  // The opposing dots belong to their respective ink fields.
+  paintLobe(
+    blackCanvas,
+    blackPath,
+    "#080808",
+    17,
+    { x: center, y: center - radius / 2 },
+  );
+  paintLobe(
+    whiteCanvas,
+    whitePath,
+    "#fcfbf8",
+    83,
+    { x: center, y: center + radius / 2 },
+  );
 
   const grainCanvas = document.createElement("canvas");
   grainCanvas.width = grainCanvas.height = 512;
   const grainContext = grainCanvas.getContext("2d");
   if (!grainContext) throw new Error("Unable to create grain texture");
+
   const pixels = grainContext.createImageData(512, 512);
   for (let index = 0; index < pixels.data.length; index += 4) {
     const value = Math.floor(random(index * 0.017) * 255);
@@ -280,7 +307,7 @@ const fragmentShader = [
   "  return mix(mix(hash(i), hash(i + vec2(1.0,0.0)), f.x), mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), f.x), f.y);",
   "}",
   "float revealMask(float progress, float order, float roughness){",
-  "  float edge = 0.006 + roughness * 0.009;",
+  "  float edge = 0.012 + roughness * 0.022;",
   "  return 1.0 - smoothstep(progress - edge, progress + edge, order);",
   "}",
   "void main(){",
@@ -288,7 +315,7 @@ const fragmentShader = [
   "  float field = noise(vUv * vec2(8.0, 5.0)) - 0.5;",
   "  float grain = texture2D(uGrain, vUv * 5.0).r - 0.5;",
   "  float angle = atan(p.y, p.x);",
-  "  float order = fract((1.5707963 - angle) / 6.2831853 + field * 0.075 + grain * 0.014);",
+  "  float order = fract((1.5707963 - angle) / 6.2831853 + field * 0.115 + grain * 0.026);",
   "  float roughness = noise(vUv * vec2(31.0, 19.0));",
   "  vec4 blackInk = texture2D(uBlack, vUv);",
   "  vec4 whiteInk = texture2D(uWhite, vUv);",
