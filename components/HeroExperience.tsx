@@ -217,17 +217,6 @@ function createInkTextures(): TextureSet {
     outputContext.drawImage(paintCanvas, 0, 0);
     outputContext.restore();
 
-    // A few uneven perimeter flicks break the perfectly round edge.
-    outputContext.save();
-    outputContext.strokeStyle = color;
-    outputContext.lineCap = "round";
-    outputContext.filter = "blur(1.1px)";
-    outputContext.globalAlpha = 0.17;
-    outputContext.lineWidth = 4;
-    outputContext.setLineDash([19, 13, 5, 23, 8, 17]);
-    outputContext.lineDashOffset = seed * 0.71;
-    outputContext.stroke(path);
-    outputContext.restore();
   };
 
   const blackCanvas = makeCanvas();
