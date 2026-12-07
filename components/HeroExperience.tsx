@@ -367,7 +367,7 @@ export function HeroExperience() {
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     renderer.setSize(stage.clientWidth, stage.clientHeight, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
@@ -436,17 +436,19 @@ export function HeroExperience() {
       backdropMesh.scale.set(aspect, 1, 1);
       uniforms.uResolution.value.set(width, height);
       const diameter = Math.min(height * 0.78, width * (width < 700 ? 0.88 : 0.56));
-      const worldDiameter = (diameter / height) * 2;
+      const textureScale = 1400 / (545 * 2);
+      const worldDiameter = (diameter / height) * 2 * textureScale;
       mesh.scale.set(worldDiameter, worldDiameter, 1);
+      renderer.render(scene, camera);
+    };
+
+    const render = () => {
+      if (!disposed) renderer.render(scene, camera);
     };
 
     resize();
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(stage);
-
-    const render = () => {
-      if (!disposed) renderer.render(scene, camera);
-    };
 
     const lenisInstance = reducedMotion
       ? undefined
@@ -460,12 +462,11 @@ export function HeroExperience() {
         });
     lenis = lenisInstance;
 
-    const onLenisScroll = () => ScrollTrigger.update();
+    const onLenisScroll = () => { ScrollTrigger.update(); render(); };
     lenis?.on("scroll", onLenisScroll);
 
     const tick = (time: number) => {
       lenis?.raf(time * 1000);
-      render();
     };
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
@@ -497,6 +498,7 @@ export function HeroExperience() {
           scrub: 1.15,
           invalidateOnRefresh: true,
         },
+        onUpdate: render,
       });
 
       timeline
@@ -514,7 +516,7 @@ export function HeroExperience() {
         .to(progressRef.current, { scaleX: 1, duration: 1 }, 0);
     }, root);
 
-    const refresh = () => ScrollTrigger.refresh();
+    const refresh = () => { ScrollTrigger.refresh(); render(); };
     window.addEventListener("load", refresh, { once: true });
     const onVisibilityChange = () => {
       if (!document.hidden) render();
