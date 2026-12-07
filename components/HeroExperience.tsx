@@ -84,10 +84,15 @@ function createInkTextures(): TextureSet {
     const outputContext = output.getContext("2d", { alpha: true });
     if (!ctx || !outputContext) throw new Error("Unable to create brush texture");
 
-    // Diffuse wet underpainting. This is deliberately not a crisp filled vector.
+    const isBlack = color === "#080808";
+    const lowPigment = isBlack ? "rgba(8,8,8,0.22)" : "rgba(252,251,248,0.22)";
+    const midPigment = isBlack ? "rgba(8,8,8,0.48)" : "rgba(252,251,248,0.48)";
+
+    // Diffuse wet pigment outside the edge. The main body below remains textured,
+    // so the blur reads as ink bleed rather than a gaussian blur filter on a logo.
     ctx.save();
-    ctx.filter = "blur(24px)";
-    ctx.globalAlpha = 0.19;
+    ctx.filter = "blur(15px)";
+    ctx.globalAlpha = 0.32;
     ctx.fillStyle = color;
     ctx.fill(path);
     ctx.restore();
@@ -95,128 +100,172 @@ function createInkTextures(): TextureSet {
     ctx.save();
     ctx.clip(path);
 
+    // Uneven loaded wash. Slightly stronger in the middle, lighter at the brush edge.
     const wash = ctx.createRadialGradient(
-      center - radius * 0.12,
-      center - radius * 0.2,
-      radius * 0.06,
+      center - radius * 0.13,
+      center - radius * 0.17,
+      radius * 0.08,
+      center + radius * 0.05,
       center,
-      center,
-      radius * 1.08,
+      radius * 1.12,
     );
-    wash.addColorStop(0, color === "#080808" ? "rgba(8,8,8,0.28)" : "rgba(252,251,248,0.28)");
-    wash.addColorStop(0.7, color === "#080808" ? "rgba(8,8,8,0.12)" : "rgba(252,251,248,0.12)");
-    wash.addColorStop(1, color === "#080808" ? "rgba(8,8,8,0.035)" : "rgba(252,251,248,0.035)");
+    wash.addColorStop(0, midPigment);
+    wash.addColorStop(0.58, lowPigment);
+    wash.addColorStop(1, isBlack ? "rgba(8,8,8,0.13)" : "rgba(252,251,248,0.13)");
     ctx.fillStyle = wash;
     ctx.fillRect(0, 0, size, size);
 
-    // Concentric brush passes give the Yin-Yang the broad circular flow of hand painting.
-    const shells = 12;
-    const fibresPerShell = 30;
-    for (let shell = 0; shell < shells; shell++) {
-      const outer = radius * (1 - shell / shells);
-      const inner = radius * (1 - (shell + 1) / shells);
-      const bandWidth = outer - inner;
-      const direction = shell % 2 === 0 ? 1 : -1;
+    // Broad, overlapping brush passes. Their paths drift independently instead
+    // of tracing the same circular rings.
+    for (let pass = 0; pass < 84; pass++) {
+      const itemSeed = seed + pass * 13.73;
+      const angle = random(itemSeed) * Math.PI * 2;
+      const distance = radius * Math.sqrt(random(itemSeed + 1));
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const tangent = angle + Math.PI / 2 + (random(itemSeed + 2) - 0.5) * 1.35;
+      const length = radius * (0.12 + random(itemSeed + 3) * 0.54);
+      const bend = (random(itemSeed + 4) - 0.5) * radius * 0.18;
 
-      // A low-density loaded-brush wash underneath the individual bristles.
-      for (let under = 0; under < 2; under++) {
-        const base = inner + bandWidth * (0.25 + under * 0.5);
-        ctx.beginPath();
-        ctx.ellipse(center, center, base, base * (0.994 + random(seed + shell * 9 + under) * 0.012), 0, 0, Math.PI * 2);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = bandWidth * (0.42 + random(seed + shell * 17 + under) * 0.22);
-        ctx.globalAlpha = 0.045 + random(seed + shell * 21 + under) * 0.075;
-        ctx.lineCap = "round";
-        ctx.stroke();
-      }
-
-      for (let fibre = 0; fibre < fibresPerShell; fibre++) {
-        const fibreSeed = seed + shell * 137 + fibre * 7.31;
-        const base = inner + bandWidth * random(fibreSeed);
-        const width = radius * (0.009 + random(fibreSeed + 1) * 0.021);
-        const phase = random(fibreSeed + 2) * Math.PI * 2;
-        const startAngle = random(fibreSeed + 3) * Math.PI * 2;
-        const sweep = direction * (Math.PI * 2) * (0.91 + random(fibreSeed + 4) * 0.12);
-        const chunks = 3;
-
-        for (let chunk = 0; chunk < chunks; chunk++) {
-          const s0 = chunk / chunks;
-          const s1 = (chunk + 1) / chunks;
-          const mid = (s0 + s1) * 0.5;
-          ctx.beginPath();
-
-          for (let step = 0; step <= 16; step++) {
-            const t = s0 + ((s1 - s0) * step) / 16;
-            const angle = startAngle + sweep * t;
-            const wobble = radius * 0.0038 * Math.sin(angle * (2 + shell % 3) + phase);
-            const r = base + wobble;
-            const x = center + Math.cos(angle) * r;
-            const y = center + Math.sin(angle) * r;
-            if (step === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-
-          const pressure = 0.42 + 0.58 * Math.sin(Math.PI * mid);
-          ctx.lineWidth = width * pressure;
-          ctx.globalAlpha = (0.075 + random(fibreSeed + chunk * 11) * 0.19) * (1 - 0.48 * mid ** 3);
-          ctx.strokeStyle = color;
-          ctx.lineCap = "round";
-          ctx.stroke();
-        }
-      }
+      ctx.beginPath();
+      ctx.moveTo(
+        x - Math.cos(tangent) * length * 0.5,
+        y - Math.sin(tangent) * length * 0.5,
+      );
+      ctx.bezierCurveTo(
+        x - Math.cos(tangent) * length * 0.18 + Math.cos(tangent + 1.1) * bend,
+        y - Math.sin(tangent) * length * 0.18 + Math.sin(tangent + 1.1) * bend,
+        x + Math.cos(tangent) * length * 0.22 - Math.cos(tangent - 0.8) * bend,
+        y + Math.sin(tangent) * length * 0.22 - Math.sin(tangent - 0.8) * bend,
+        x + Math.cos(tangent) * length * 0.5,
+        y + Math.sin(tangent) * length * 0.5,
+      );
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = radius * (0.018 + random(itemSeed + 5) * 0.11);
+      ctx.globalAlpha = 0.025 + random(itemSeed + 6) * 0.095;
+      ctx.stroke();
     }
 
-    // Dry-brush gaps: short broken streaks that let the paper show through.
-    ctx.globalCompositeOperation = "destination-out";
-    for (let index = 0; index < 620; index++) {
-      const itemSeed = seed * 3 + index * 3.17;
+    // Dry-brush fibres follow a loose local flow, with varied lengths and pressure.
+    for (let fibre = 0; fibre < 2450; fibre++) {
+      const itemSeed = seed * 3 + fibre * 2.71;
       const angle = random(itemSeed) * Math.PI * 2;
-      const r = radius * Math.sqrt(random(itemSeed + 1));
-      const x = center + Math.cos(angle) * r;
-      const y = center + Math.sin(angle) * r;
-      const length = 8 + random(itemSeed + 2) * 54;
-      const tangent = angle + Math.PI / 2 + (random(itemSeed + 3) - 0.5) * 0.7;
+      const distance = radius * Math.sqrt(random(itemSeed + 1));
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const direction = angle + Math.PI / 2 + (random(itemSeed + 2) - 0.5) * 1.8;
+      const length = 5 + random(itemSeed + 3) * (fibre % 17 === 0 ? 105 : 48);
+      const width = 0.45 + random(itemSeed + 4) * (fibre % 19 === 0 ? 4.6 : 1.9);
+      const curve = (random(itemSeed + 5) - 0.5) * 11;
+
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(tangent) * length, y + Math.sin(tangent) * length);
+      ctx.quadraticCurveTo(
+        x + Math.cos(direction) * length * 0.5 + curve,
+        y + Math.sin(direction) * length * 0.5 - curve,
+        x + Math.cos(direction) * length,
+        y + Math.sin(direction) * length,
+      );
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.035 + random(itemSeed + 6) * 0.19;
+      ctx.stroke();
+    }
+
+    // Pigment pools: irregular spots, not a regular halftone or a circular outline.
+    for (let spot = 0; spot < 1450; spot++) {
+      const itemSeed = seed * 5 + spot * 4.17;
+      const angle = random(itemSeed) * Math.PI * 2;
+      const distance = radius * Math.sqrt(random(itemSeed + 1));
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const r = 0.35 + random(itemSeed + 2) * (spot % 31 === 0 ? 5.2 : 1.8);
+      ctx.beginPath();
+      ctx.ellipse(
+        x,
+        y,
+        r * (1.1 + random(itemSeed + 3) * 1.8),
+        r * (0.55 + random(itemSeed + 4) * 0.8),
+        random(itemSeed + 5) * Math.PI,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.035 + random(itemSeed + 6) * 0.2;
+      ctx.fill();
+    }
+
+    // Broken paper gaps make the paint feel dry and uneven.
+    ctx.globalCompositeOperation = "destination-out";
+    for (let gap = 0; gap < 470; gap++) {
+      const itemSeed = seed * 7 + gap * 5.13;
+      const angle = random(itemSeed) * Math.PI * 2;
+      const distance = radius * Math.sqrt(random(itemSeed + 1));
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const direction = angle + Math.PI / 2 + (random(itemSeed + 2) - 0.5) * 1.6;
+      const length = 5 + random(itemSeed + 3) * 36;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(direction) * length, y + Math.sin(direction) * length);
       ctx.strokeStyle = "#000";
-      ctx.lineWidth = 0.5 + random(itemSeed + 4) * 2.8;
-      ctx.globalAlpha = 0.08 + random(itemSeed + 5) * 0.25;
+      ctx.lineWidth = 0.5 + random(itemSeed + 4) * 2.3;
+      ctx.globalAlpha = 0.09 + random(itemSeed + 5) * 0.26;
       ctx.lineCap = "round";
       ctx.stroke();
     }
     ctx.globalCompositeOperation = "source-over";
 
-    // Fine pigment pooling and tiny splashes inside the painted body.
-    for (let index = 0; index < 2100; index++) {
-      const itemSeed = seed * 5 + index * 2.43;
-      const angle = random(itemSeed) * Math.PI * 2;
-      const distance = radius * Math.sqrt(random(itemSeed + 1));
-      const x = center + Math.cos(angle) * distance;
-      const y = center + Math.sin(angle) * distance;
-      const spot = 0.5 + random(itemSeed + 2) * (index % 23 === 0 ? 5.5 : 1.7);
-      ctx.beginPath();
-      ctx.ellipse(x, y, spot * 1.6, spot, angle, 0, Math.PI * 2);
+    if (dot) {
+      ctx.save();
       ctx.fillStyle = color;
-      ctx.globalAlpha = 0.035 + random(itemSeed + 3) * 0.22;
+      ctx.globalAlpha = 0.94;
+      ctx.beginPath();
+      for (let point = 0; point <= 90; point++) {
+        const a = (point / 90) * Math.PI * 2;
+        const r = radius / 8 * (1 + Math.sin(a * 7 + seed) * 0.022 + (random(seed + point) - 0.5) * 0.035);
+        const x = dot.x + Math.cos(a) * r;
+        const y = dot.y + Math.sin(a) * r;
+        if (point === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
-
-    if (dot) makeDots(ctx, color, dot.x, dot.y, seed + 800);
 
     ctx.restore();
 
-    // Feather the whole painted mask, then add a wider, very faint wet edge.
-    // The overlap keeps the mark legible while removing the vector-cutout look.
+    // Two low-opacity feather passes break the cut-out edge without softening
+    // the whole mark into an out-of-focus disc.
     outputContext.save();
-    outputContext.globalAlpha = 0.88;
-    outputContext.filter = "blur(2.1px)";
+    outputContext.globalAlpha = 0.82;
+    outputContext.filter = "blur(1.25px)";
     outputContext.drawImage(paintCanvas, 0, 0);
-    outputContext.globalAlpha = 0.24;
-    outputContext.filter = "blur(8px)";
+    outputContext.globalAlpha = 0.16;
+    outputContext.filter = "blur(5px)";
     outputContext.drawImage(paintCanvas, 0, 0);
     outputContext.restore();
 
+    // A small number of stray droplets escape the edge like real brush flicks.
+    outputContext.save();
+    outputContext.fillStyle = color;
+    for (let drop = 0; drop < 58; drop++) {
+      const itemSeed = seed * 11 + drop * 3.9;
+      const angle = random(itemSeed) * Math.PI * 2;
+      const distance = radius * (1.015 + random(itemSeed + 1) * 0.12);
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const r = 0.6 + random(itemSeed + 2) * (drop % 9 === 0 ? 4.4 : 1.8);
+      outputContext.globalAlpha = 0.08 + random(itemSeed + 3) * 0.34;
+      outputContext.beginPath();
+      outputContext.ellipse(x, y, r * 1.5, r, angle, 0, Math.PI * 2);
+      outputContext.fill();
+    }
+    outputContext.restore();
   };
 
   const blackCanvas = makeCanvas();
