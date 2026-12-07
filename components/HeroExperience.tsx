@@ -75,7 +75,7 @@ function createInkTextures(): TextureSet {
   const whiteShape = new Path2D();
   whiteShape.arc(center, center, radius, 0, Math.PI * 2);
   // Even-odd fill leaves the black lobe as a transparent negative space.
-  whiteShape.addPath(blackShape, new DOMMatrix());
+  whiteShape.addPath(blackShape);
 
   function pigment(
     context: CanvasRenderingContext2D,
@@ -166,7 +166,7 @@ function createInkTextures(): TextureSet {
     else context.stroke(blackShape);
     context.globalAlpha = 0.38;
     context.lineWidth = 2.2;
-    if (whiteLobe) context.stroke(whiteShape, "evenodd");
+    if (whiteLobe) context.stroke(whiteShape);
     else context.stroke(blackShape);
     context.restore();
     context.restore();
@@ -304,15 +304,43 @@ const fragmentShader = [
   "}",
 ].join("\n");
 
+
+const backdropFragmentShader = [
+  "precision highp float;",
+  "varying vec2 vUv;",
+  "uniform sampler2D uGrain;",
+  "uniform float uDark;",
+  "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+  "float noise(vec2 p){",
+  "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
+  "  return mix(mix(hash(i), hash(i + vec2(1.0,0.0)), f.x), mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), f.x), f.y);",
+  "}",
+  "float fbm(vec2 p){ float value = 0.0; float amplitude = 0.5; for(int i=0;i<5;i++){ value += noise(p) * amplitude; p *= 2.02; amplitude *= 0.5; } return value; }",
+  "void main(){",
+  "  vec2 uv = vUv;",
+  "  float broadWash = (fbm(uv * vec2(3.4, 6.2)) - 0.5) * 0.36;",
+  "  float fineWash = (fbm(uv * vec2(17.0, 25.0)) - 0.5) * 0.09;",
+  "  float edgeField = uv.x + broadWash + fineWash + sin(uv.y * 9.0) * 0.022;",
+  "  float boundary = 1.38 - uDark * 1.72;",
+  "  float inkSpread = smoothstep(boundary - 0.025, boundary + 0.025, edgeField);",
+  "  float grain = texture2D(uGrain, uv * 7.0).r - 0.5;",
+  "  vec3 paper = vec3(0.941, 0.933, 0.910);",
+  "  vec3 ink = vec3(0.025, 0.025, 0.024);",
+  "  vec3 color = mix(paper, ink, inkSpread);",
+  "  color += grain * (0.024 - inkSpread * 0.012);",
+  "  gl_FragColor = vec4(color, 1.0);",
+  "}",
+].join("\n");
+
 export function HeroExperience() {
-  const rootRef = useRef<HTMLElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const introRef = useRef<HTMLDivElement>(null);
   const frontendRef = useRef<HTMLDivElement>(null);
   const backendRef = useRef<HTMLDivElement>(null);
   const endingRef = useRef<HTMLDivElement>(null);
-  const progressRef = useRef<HTMLSpanElement>(null);
+  const progressRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -361,6 +389,23 @@ export function HeroExperience() {
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
     camera.position.z = 2;
+
+    const backdropGeometry = new THREE.PlaneGeometry(2, 2);
+    const backdropUniforms = {
+      uGrain: { value: textures.grain },
+      uDark: { value: 0 },
+    };
+    const backdropMaterial = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader: backdropFragmentShader,
+      uniforms: backdropUniforms,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const backdropMesh = new THREE.Mesh(backdropGeometry, backdropMaterial);
+    backdropMesh.position.z = -0.1;
+    scene.add(backdropMesh);
+
     geometry = new THREE.PlaneGeometry(1, 1);
 
     const uniforms = {
@@ -393,6 +438,7 @@ export function HeroExperience() {
       camera.bottom = -1;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
+      backdropMesh.scale.set(aspect, 1, 1);
       uniforms.uResolution.value.set(width, height);
       const diameter = Math.min(height * 0.78, width * (width < 700 ? 0.88 : 0.56));
       const worldDiameter = (diameter / height) * 2;
@@ -432,8 +478,9 @@ export function HeroExperience() {
       if (reducedMotion) {
         uniforms.uRevealBlack.value = 1;
         uniforms.uRevealWhite.value = 1;
-        stage.style.backgroundColor = "#080808";
+        backdropUniforms.uDark.value = 1;
         stage.style.color = "#f0eee8";
+        gsap.set([introRef.current, frontendRef.current, backendRef.current], { autoAlpha: 0 });
         gsap.set(endingRef.current, { autoAlpha: 1, y: 0 });
         return;
       }
@@ -462,7 +509,8 @@ export function HeroExperience() {
         .to(introRef.current, { autoAlpha: 0, y: -18, duration: 0.08 }, 0.38)
         .to(frontendRef.current, { autoAlpha: 1, y: 0, duration: 0.07 }, 0.28)
         .to(frontendRef.current, { autoAlpha: 0, y: -14, duration: 0.06 }, 0.43)
-        .to(stage, { backgroundColor: "#080808", color: "#f0eee8", duration: 0.22 }, 0.44)
+        .to(stage, { color: "#f0eee8", duration: 0.22 }, 0.44)
+        .to(backdropUniforms.uDark, { value: 1, duration: 0.31 }, 0.44)
         .to(uniforms.uRevealWhite, { value: 1, duration: 0.48 }, 0.48)
         .to(backendRef.current, { autoAlpha: 1, y: 0, duration: 0.08 }, 0.67)
         .to(backendRef.current, { autoAlpha: 0, y: -14, duration: 0.06 }, 0.83)
@@ -494,6 +542,8 @@ export function HeroExperience() {
       textures.grain.dispose();
       material.dispose();
       geometry.dispose();
+      backdropMaterial.dispose();
+      backdropGeometry.dispose();
       renderer.dispose();
     };
   }, []);
