@@ -2,7 +2,6 @@
 
 import { useRef } from "react";
 import { BackendCaption, FrontendCaption } from "./HeroCaptions";
-import { InkCanvas } from "./InkCanvas";
 import { Navigation } from "./Navigation";
 import { PaperTexture } from "./PaperTexture";
 import { useScrollTimeline } from "./ScrollTimeline";
@@ -21,18 +20,17 @@ export function HeroSection() {
         <Navigation />
 
         <div className="hero-intro" data-hero-copy>
-          <p className="hero-kicker">Portfolio / Fullstack Developer</p>
+          <p className="hero-kicker">William Ferrant / Fullstack Developer</p>
           <h1>
-            Between design
+            Design and
             <br />
-            <em>&amp; engineering.</em>
+            <em>engineering,</em>
+            <br />
+            <span>in balance.</span>
           </h1>
-          <p className="hero-support">A balance of two worlds.</p>
+          <p className="hero-support">Two sides. One vision.</p>
         </div>
 
-        <div className="hero-splashes" data-splashes>
-          <InkCanvas />
-        </div>
         <YinYangArtwork />
         <FrontendCaption />
         <BackendCaption />
