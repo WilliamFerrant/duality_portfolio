@@ -8,229 +8,537 @@ import Lenis from "lenis";
 
 gsap.registerPlugin(ScrollTrigger);
 
-type InkMaps = { black: THREE.CanvasTexture; white: THREE.CanvasTexture; grain: THREE.CanvasTexture };
-type PaintUniforms = { uBlack: { value: THREE.Texture }; uWhite: { value: THREE.Texture }; uGrain: { value: THREE.Texture }; uRevealBlack: { value: number }; uRevealWhite: { value: number }; uDark: { value: number }; uTime: { value: number }; uResolution: { value: THREE.Vector2 } };
+type TextureSet = {
+  black: THREE.CanvasTexture;
+  white: THREE.CanvasTexture;
+  grain: THREE.CanvasTexture;
+};
 
-const clamp = (v: number) => Math.max(0, Math.min(1, v));
-const ease = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-const seeded = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+type Uniform<T> = { value: T };
 
-function makeInkMaps(): InkMaps {
-  const size = 1024;
-  const makeCanvas = () => { const c = document.createElement("canvas"); c.width = c.height = size; return c; };
+const clamp = (value: number) => Math.max(0, Math.min(1, value));
+const smoothstep = (a: number, b: number, value: number) => {
+  const t = clamp((value - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const random = (seed: number) => {
+  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return value - Math.floor(value);
+};
+
+function createInkTextures(): TextureSet {
+  const size = 1400;
+  const center = size / 2;
+  const radius = 545;
+  const makeCanvas = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    return canvas;
+  };
   const blackCanvas = makeCanvas();
   const whiteCanvas = makeCanvas();
-  const black = blackCanvas.getContext("2d")!;
-  const white = whiteCanvas.getContext("2d")!;
-  const center = size / 2;
-  const outer = 405;
 
-  // Two hand-shaped lobes, deliberately asymmetric; the silhouette is painted, not vector-rendered.
+  const blackContext = blackCanvas.getContext("2d", { alpha: true });
+  const whiteContext = whiteCanvas.getContext("2d", { alpha: true });
+  if (!blackContext || !whiteContext) throw new Error("Unable to create ink textures");
+
+  // A deliberately uneven S-curve, painted into a raster texture instead of a vector logo.
   const blackShape = new Path2D();
-  blackShape.moveTo(center + 3, center - outer);
-  blackShape.bezierCurveTo(center + outer * .91, center - outer * .99, center + outer * 1.04, center - outer * .12, center + outer * .92, center + outer * .43);
-  blackShape.bezierCurveTo(center + outer * .78, center + outer * 1.02, center + outer * .18, center + outer * 1.04, center - outer * .04, center + outer * .99);
-  blackShape.bezierCurveTo(center + outer * .27, center + outer * .75, center + outer * .31, center + outer * .43, center + outer * .03, center + outer * .25);
-  blackShape.bezierCurveTo(center - outer * .26, center + outer * .06, center - outer * .79, center + outer * .10, center - outer * .86, center - outer * .34);
-  blackShape.bezierCurveTo(center - outer * .96, center - outer * .82, center - outer * .48, center - outer * 1.03, center + 3, center - outer);
+  blackShape.moveTo(center + 4, center - radius);
+  blackShape.bezierCurveTo(
+    center + radius * 0.58, center - radius * 1.035,
+    center + radius * 1.035, center - radius * 0.57,
+    center + radius * 0.99, center + radius * 0.015,
+  );
+  blackShape.bezierCurveTo(
+    center + radius * 0.96, center + radius * 0.57,
+    center + radius * 0.57, center + radius * 0.95,
+    center + radius * 0.015, center + radius,
+  );
+  blackShape.bezierCurveTo(
+    center - radius * 0.39, center + radius * 0.965,
+    center - radius * 0.46, center + radius * 0.55,
+    center - radius * 0.19, center + radius * 0.315,
+  );
+  blackShape.bezierCurveTo(
+    center + radius * 0.105, center + radius * 0.055,
+    center + radius * 0.49, center + radius * 0.105,
+    center + radius * 0.425, center - radius * 0.235,
+  );
+  blackShape.bezierCurveTo(
+    center + radius * 0.36, center - radius * 0.56,
+    center + radius * 0.12, center - radius * 0.82,
+    center + 4, center - radius,
+  );
   blackShape.closePath();
 
   const whiteShape = new Path2D();
-  whiteShape.moveTo(center + 3, center - outer);
-  whiteShape.bezierCurveTo(center - outer * .91, center - outer * .99, center - outer * 1.04, center - outer * .12, center - outer * .92, center + outer * .43);
-  whiteShape.bezierCurveTo(center - outer * .78, center + outer * 1.02, center - outer * .18, center + outer * 1.04, center + outer * .04, center + outer * .99);
-  whiteShape.bezierCurveTo(center - outer * .27, center + outer * .75, center - outer * .31, center + outer * .43, center - outer * .03, center + outer * .25);
-  whiteShape.bezierCurveTo(center + outer * .26, center + outer * .06, center + outer * .79, center + outer * .10, center + outer * .86, center - outer * .34);
-  whiteShape.bezierCurveTo(center + outer * .96, center - outer * .82, center + outer * .48, center - outer * 1.03, center + 3, center - outer);
-  whiteShape.closePath();
+  whiteShape.arc(center, center, radius, 0, Math.PI * 2);
+  // Even-odd fill leaves the black lobe as a transparent negative space.
+  whiteShape.addPath(blackShape, new DOMMatrix());
 
-  const paintLobe = (ctx: CanvasRenderingContext2D, shape: Path2D, color: string, seed: number) => {
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 7;
-    ctx.fill(shape);
-    ctx.shadowBlur = 0;
-    ctx.clip(shape);
-    // Pigment wash, broad brush sweeps and bristle striations baked once into the texture.
-    for (let i = 0; i < 170; i++) {
-      const y = 110 + i * 5.2;
-      const offset = (seeded(seed + i) - .5) * 80;
-      ctx.beginPath();
-      ctx.moveTo(40, y + offset * .1);
-      ctx.bezierCurveTo(270, y - offset, 720, y + offset * .4, 990, y + offset * .2);
-      ctx.strokeStyle = i % 5 === 0 ? color : (color === "#080808" ? "rgba(8,8,8,.55)" : "rgba(245,242,235,.65)");
-      ctx.lineWidth = 2 + seeded(seed * 3 + i) * (i % 7 === 0 ? 28 : 10);
-      ctx.globalAlpha = .07 + seeded(seed + i * 9) * .17;
-      ctx.lineCap = "round";
-      ctx.stroke();
+  function pigment(
+    context: CanvasRenderingContext2D,
+    color: string,
+    seed: number,
+    whiteLobe: boolean,
+  ) {
+    context.save();
+    context.fillStyle = color;
+    context.globalAlpha = 0.985;
+    if (whiteLobe) {
+      context.fill(whiteShape, "evenodd");
+    } else {
+      context.fill(blackShape);
     }
-    for (let i = 0; i < 1250; i++) {
-      const x = seeded(seed * 11 + i) * size;
-      const y = seeded(seed * 19 + i) * size;
-      const radius = .3 + seeded(seed + i * 7) * (i % 19 === 0 ? 4.5 : 1.3);
-      ctx.globalAlpha = .035 + seeded(seed * 2 + i) * .2;
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.ellipse(x, y, radius * (1.5 + seeded(i) * 1.2), radius, seeded(i + seed), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // A rough outside edge, with dry bristle marks dragged out from the contour.
-    ctx.globalAlpha = .45;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 5;
-    ctx.stroke(shape);
-    ctx.restore();
-  };
-  paintLobe(black, blackShape, "#080808", 17);
-  paintLobe(white, whiteShape, "#f2efe7", 83);
 
-  const makeDot = (ctx: CanvasRenderingContext2D, x: number, y: number, color: string, seed: number) => {
-    ctx.save(); ctx.fillStyle = color; ctx.globalAlpha = .95;
-    ctx.beginPath();
-    for (let i = 0; i <= 80; i++) {
-      const a = i / 80 * Math.PI * 2;
-      const r = 51 + Math.sin(a * 7 + seed) * 1.4 + (seeded(i + seed) - .5) * 2.7;
-      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.closePath(); ctx.fill();
-    ctx.restore();
-  };
-  makeDot(black, center, center - outer * .5, "#f2efe7", 3);
-  makeDot(white, center, center + outer * .5, "#080808", 9);
+    context.save();
+    context.clip(whiteLobe ? whiteShape : blackShape, "evenodd");
 
-  const grainCanvas = makeCanvas();
-  const g = grainCanvas.getContext("2d")!;
-  const pixels = g.createImageData(size, size);
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const n = Math.floor(seeded(i * .013) * 255);
-    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = n;
-    pixels.data[i + 3] = 255;
+    // Broad broken washes follow curved paths rather than creating parallel scan lines.
+    for (let index = 0; index < 94; index++) {
+      const angle = random(seed + index * 2.7) * Math.PI * 2;
+      const orbit = radius * (0.25 + random(seed + index * 4.1) * 0.62);
+      const x = center + Math.cos(angle) * orbit;
+      const y = center + Math.sin(angle) * orbit;
+      const sweep = (random(seed + index * 6.3) - 0.5) * 1.1;
+      const length = 70 + random(seed + index * 8.2) * 360;
+      context.beginPath();
+      context.moveTo(x - Math.cos(angle + sweep) * length * 0.5, y - Math.sin(angle + sweep) * length * 0.5);
+      context.quadraticCurveTo(
+        x + Math.cos(angle + Math.PI / 2) * (random(index + seed) - 0.5) * 42,
+        y + Math.sin(angle + Math.PI / 2) * (random(index + seed * 2) - 0.5) * 42,
+        x + Math.cos(angle + sweep) * length * 0.5,
+        y + Math.sin(angle + sweep) * length * 0.5,
+      );
+      context.strokeStyle = color;
+      context.lineCap = "round";
+      context.lineWidth = 2 + random(seed + index * 3.3) * (index % 8 === 0 ? 34 : 13);
+      context.globalAlpha = 0.035 + random(seed + index * 11) * 0.095;
+      context.stroke();
+    }
+
+    // Bristle fibres: varied lengths, pressure and direction, baked once into the texture.
+    for (let index = 0; index < 3100; index++) {
+      const angle = random(seed * 2 + index * 1.7) * Math.PI * 2;
+      const r = radius * Math.sqrt(random(seed * 3 + index * 2.1));
+      const x = center + Math.cos(angle) * r;
+      const y = center + Math.sin(angle) * r;
+      const length = 5 + random(seed + index * 5.3) * (index % 17 === 0 ? 74 : 29);
+      const tangent = angle + Math.PI / 2 + (random(index + seed) - 0.5) * 0.55;
+      context.beginPath();
+      context.moveTo(x, y);
+      context.quadraticCurveTo(
+        x + Math.cos(tangent) * length * 0.46,
+        y + Math.sin(tangent) * length * 0.46,
+        x + Math.cos(tangent) * length,
+        y + Math.sin(tangent) * length,
+      );
+      context.strokeStyle = color;
+      context.lineWidth = 0.5 + random(seed + index * 9.2) * (index % 13 === 0 ? 5 : 2);
+      context.globalAlpha = 0.025 + random(seed * 4 + index * 3.1) * 0.13;
+      context.stroke();
+    }
+
+    // Pigment pools and paper breaks soften the silhouette.
+    for (let index = 0; index < 1800; index++) {
+      const angle = random(seed * 5 + index) * Math.PI * 2;
+      const distance = radius * (0.84 + random(seed + index * 2) * 0.18);
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const size = 0.5 + random(seed + index * 4) * (index % 25 === 0 ? 8 : 2.3);
+      context.beginPath();
+      context.ellipse(x, y, size * 1.7, size, angle, 0, Math.PI * 2);
+      context.fillStyle = color;
+      context.globalAlpha = 0.08 + random(seed + index * 7) * 0.28;
+      context.fill();
+    }
+
+    context.restore();
+
+    // A soft loaded edge with broken, dry-brush fragments.
+    context.save();
+    context.strokeStyle = color;
+    context.lineCap = "round";
+    context.globalAlpha = 0.20;
+    context.lineWidth = 13;
+    if (whiteLobe) context.stroke(whiteShape, "evenodd");
+    else context.stroke(blackShape);
+    context.globalAlpha = 0.38;
+    context.lineWidth = 2.2;
+    if (whiteLobe) context.stroke(whiteShape, "evenodd");
+    else context.stroke(blackShape);
+    context.restore();
+    context.restore();
   }
-  g.putImageData(pixels, 0, 0);
 
-  const texture = (canvas: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; return t; };
-  return { black: texture(blackCanvas), white: texture(whiteCanvas), grain: texture(grainCanvas) };
+  pigment(blackContext, "#080808", 17, false);
+  pigment(whiteContext, "#f2efe8", 83, true);
+
+  const drawDot = (
+    context: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    color: string,
+    seed: number,
+  ) => {
+    context.save();
+    context.fillStyle = color;
+    context.globalAlpha = 0.98;
+    context.beginPath();
+    for (let index = 0; index <= 100; index++) {
+      const angle = (index / 100) * Math.PI * 2;
+      const r = 65 + Math.sin(angle * 7 + seed) * 2 + (random(index + seed) - 0.5) * 3;
+      const px = x + Math.cos(angle) * r;
+      const py = y + Math.sin(angle) * r;
+      if (index === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.closePath();
+    context.fill();
+    context.restore();
+  };
+
+  drawDot(blackContext, center, center - radius * 0.5, "#f2efe8", 3);
+  drawDot(whiteContext, center, center + radius * 0.5, "#080808", 9);
+
+  // Loose ink drops extend the mark beyond its circular footprint.
+  const addSplashes = (context: CanvasRenderingContext2D, color: string, seed: number) => {
+    context.save();
+    context.fillStyle = color;
+    for (let index = 0; index < 155; index++) {
+      const angle = random(seed + index * 2) * Math.PI * 2;
+      const distance = radius * (1.01 + random(seed + index * 5) * 0.22);
+      const x = center + Math.cos(angle) * distance;
+      const y = center + Math.sin(angle) * distance;
+      const size = 0.7 + random(seed + index * 7) * (index % 12 === 0 ? 7 : 2.2);
+      context.globalAlpha = 0.1 + random(seed + index * 3) * 0.48;
+      context.beginPath();
+      context.ellipse(x, y, size * 1.4, size, angle, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  };
+  addSplashes(blackContext, "#080808", 221);
+  addSplashes(whiteContext, "#f2efe8", 322);
+
+  const grainCanvas = document.createElement("canvas");
+  grainCanvas.width = grainCanvas.height = 512;
+  const grainContext = grainCanvas.getContext("2d");
+  if (!grainContext) throw new Error("Unable to create grain texture");
+  const pixels = grainContext.createImageData(512, 512);
+  for (let index = 0; index < pixels.data.length; index += 4) {
+    const value = Math.floor(random(index * 0.017) * 255);
+    pixels.data[index] = value;
+    pixels.data[index + 1] = value;
+    pixels.data[index + 2] = value;
+    pixels.data[index + 3] = 255;
+  }
+  grainContext.putImageData(pixels, 0, 0);
+
+  const toTexture = (canvas: HTMLCanvasElement) => {
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 4;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+    return texture;
+  };
+
+  return {
+    black: toTexture(blackCanvas),
+    white: toTexture(whiteCanvas),
+    grain: toTexture(grainCanvas),
+  };
 }
 
-const vertexShader = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
-const fragmentShader = `precision highp float; varying vec2 vUv; uniform sampler2D uBlack; uniform sampler2D uWhite; uniform sampler2D uGrain; uniform float uRevealBlack; uniform float uRevealWhite; uniform float uDark; uniform float uTime; uniform vec2 uResolution;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-void main(){ vec2 uv=vUv; vec2 p=uv-.5; float aspect=uResolution.x/uResolution.y; p.x*=aspect; vec2 sampleUv=vec2(p.x/aspect+.5,p.y+.5); vec4 b=texture2D(uBlack,sampleUv); vec4 w=texture2D(uWhite,sampleUv); float n=texture2D(uGrain, sampleUv*vec2(1.7,1.0)).r; float angle=atan(p.y,p.x); float sweep=fract((angle+3.14159265)/6.2831853); float radial=length(p); float distortion=(n-.5)*.11 + sin(angle*19.0+radial*37.0)*.009; float order=fract(sweep+distortion); float rb=1.0-smoothstep(uRevealBlack-.012,uRevealBlack+.012,order); float rw=1.0-smoothstep(uRevealWhite-.012,uRevealWhite+.012,fract(order+.49)); float ba=b.a*rb; float wa=w.a*rw; vec3 color=mix(vec3(.94,.92,.87),vec3(.025,.025,.023),uDark); vec3 ink=vec3(.018,.018,.017); vec3 chalk=vec3(.95,.93,.88); color=mix(color,ink,ba); color=mix(color,chalk,wa); float edge= max(ba,wa); float grain=(n-.5)*.055; color+=grain; float vignette=smoothstep(.78,.15,length(p)); color=mix(color,vec3(.02), (1.0-vignette)*.12); gl_FragColor=vec4(color, max(edge, .0)); }`;
+const vertexShader = [
+  "varying vec2 vUv;",
+  "void main(){",
+  "  vUv = uv;",
+  "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+  "}",
+].join("\n");
+
+const fragmentShader = [
+  "precision highp float;",
+  "varying vec2 vUv;",
+  "uniform sampler2D uBlack;",
+  "uniform sampler2D uWhite;",
+  "uniform sampler2D uGrain;",
+  "uniform float uRevealBlack;",
+  "uniform float uRevealWhite;",
+  "uniform vec2 uResolution;",
+  "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+  "float noise(vec2 p){",
+  "  vec2 i = floor(p); vec2 f = fract(p);",
+  "  f = f * f * (3.0 - 2.0 * f);",
+  "  return mix(mix(hash(i), hash(i + vec2(1.0,0.0)), f.x), mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), f.x), f.y);",
+  "}",
+  "float fbm(vec2 p){",
+  "  float value = 0.0; float amplitude = 0.5;",
+  "  for(int i=0;i<4;i++){ value += noise(p) * amplitude; p *= 2.03; amplitude *= 0.5; }",
+  "  return value;",
+  "}",
+  "float revealMask(float progress, float order, float roughness){",
+  "  float edge = 0.006 + roughness * 0.009;",
+  "  return 1.0 - smoothstep(progress - edge, progress + edge, order);",
+  "}",
+  "void main(){",
+  "  vec2 p = (vUv - 0.5) * 2.0;",
+  "  float field = fbm(vUv * 9.0) - 0.5;",
+  "  float grain = texture2D(uGrain, vUv * 5.0).r - 0.5;",
+  "  float angle = atan(p.y, p.x);",
+  "  float order = fract((1.5707963 - angle) / 6.2831853 + field * 0.075 + grain * 0.014);",
+  "  float roughness = fbm(vUv * 28.0);",
+  "  vec4 blackInk = texture2D(uBlack, vUv);",
+  "  vec4 whiteInk = texture2D(uWhite, vUv);",
+  "  float blackAlpha = blackInk.a * revealMask(uRevealBlack, order, roughness);",
+  "  float whiteAlpha = whiteInk.a * revealMask(uRevealWhite, order, roughness);",
+  "  float alpha = blackAlpha + whiteAlpha * (1.0 - blackAlpha);",
+  "  vec3 color = (blackInk.rgb * blackAlpha + whiteInk.rgb * whiteAlpha * (1.0 - blackAlpha)) / max(alpha, 0.0001);",
+  "  color += (grain * 0.035);",
+  "  gl_FragColor = vec4(color, alpha);",
+  "}",
+].join("\n");
 
 export function HeroExperience() {
-  const root = useRef<HTMLElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const title = useRef<HTMLDivElement>(null);
-  const frontend = useRef<HTMLDivElement>(null);
-  const backend = useRef<HTMLDivElement>(null);
-  const finalCopy = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
+  const frontendRef = useRef<HTMLDivElement>(null);
+  const backendRef = useRef<HTMLDivElement>(null);
+  const endingRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const rootEl = root.current, stageEl = stage.current, canvasEl = canvas.current;
-    if (!rootEl || !stageEl || !canvasEl) return;
+    const root = rootRef.current;
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    if (!root || !stage || !canvas) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let renderer: THREE.WebGLRenderer;
-    let material: THREE.ShaderMaterial;
+    let textures: TextureSet;
     let geometry: THREE.PlaneGeometry;
-    let raf = 0;
-    let disposed = false;
-    let maps: InkMaps;
-    let scene: THREE.Scene;
-    let camera: THREE.OrthographicCamera;
+    let material: THREE.ShaderMaterial;
     let mesh: THREE.Mesh;
+    let resizeObserver: ResizeObserver | undefined;
+    let lenis: Lenis | undefined;
+    let disposed = false;
 
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: "high-performance",
+        premultipliedAlpha: false,
+      });
     } catch (error) {
-      console.error("DUALITY WebGL initialization failed", error);
-      stageEl.classList.add("webgl-fallback");
+      console.error("DUALITY could not initialize WebGL", error);
+      stage.classList.add("webgl-fallback");
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    renderer.setSize(stageEl.clientWidth, stageEl.clientHeight, false);
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(stage.clientWidth, stage.clientHeight, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
 
-    maps = makeInkMaps();
-    scene = new THREE.Scene();
-    camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+    try {
+      textures = createInkTextures();
+    } catch (error) {
+      renderer.dispose();
+      console.error("DUALITY could not create the ink artwork", error);
+      stage.classList.add("webgl-fallback");
+      return;
+    }
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
     camera.position.z = 2;
     geometry = new THREE.PlaneGeometry(1, 1);
-    const uniforms: PaintUniforms = {
-      uBlack: { value: maps.black }, uWhite: { value: maps.white }, uGrain: { value: maps.grain },
-      uRevealBlack: { value: 0 }, uRevealWhite: { value: 0 }, uDark: { value: 0 }, uTime: { value: 0 },
-      uResolution: { value: new THREE.Vector2(stageEl.clientWidth, stageEl.clientHeight) },
+
+    const uniforms = {
+      uBlack: { value: textures.black },
+      uWhite: { value: textures.white },
+      uGrain: { value: textures.grain },
+      uRevealBlack: { value: 0 },
+      uRevealWhite: { value: 0 },
+      uResolution: { value: new THREE.Vector2(stage.clientWidth, stage.clientHeight) },
     };
-    material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true, depthWrite: false });
+
+    material = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    });
     mesh = new THREE.Mesh(geometry, material);
-    mesh.scale.set(1, 1, 1);
     scene.add(mesh);
 
     const resize = () => {
-      const width = stageEl.clientWidth, height = stageEl.clientHeight;
+      const width = Math.max(1, stage.clientWidth);
+      const height = Math.max(1, stage.clientHeight);
+      const aspect = width / height;
+      camera.left = -aspect;
+      camera.right = aspect;
+      camera.top = 1;
+      camera.bottom = -1;
+      camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
       uniforms.uResolution.value.set(width, height);
-      const side = Math.min(width, height) * (width < 700 ? .91 : .88);
-      mesh.scale.set(side / height, side / height, 1);
+      const diameter = Math.min(height * 0.78, width * (width < 700 ? 0.88 : 0.56));
+      const worldDiameter = (diameter / height) * 2;
+      mesh.scale.set(worldDiameter, worldDiameter, 1);
     };
-    resize();
-    const render = (time = 0) => { if (disposed) return; uniforms.uTime.value = time * .001; renderer.render(scene, camera); raf = requestAnimationFrame(render); };
-    raf = requestAnimationFrame(render);
-    const observer = new ResizeObserver(resize); observer.observe(stageEl);
 
-    const lenis = reduced ? null : new Lenis({ duration: 1.15, smoothWheel: true, wheelMultiplier: 0.9, touchMultiplier: 1.25, lerp: 0.085 });
-    const lenisTick = (time: number) => lenis?.raf(time * 1000);
-    if (lenis) gsap.ticker.add(lenisTick);
+    resize();
+    resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(stage);
+
+    const render = () => {
+      if (!disposed) renderer.render(scene, camera);
+    };
+
+    const lenisInstance = reducedMotion
+      ? undefined
+      : new Lenis({
+          duration: 1.12,
+          smoothWheel: true,
+          wheelMultiplier: 0.9,
+          touchMultiplier: 1.2,
+          lerp: 0.085,
+        });
+    lenis = lenisInstance;
+
+    const onLenisScroll = () => ScrollTrigger.update();
+    lenis?.on("scroll", onLenisScroll);
+
+    const tick = (time: number) => {
+      lenis?.raf(time * 1000);
+      render();
+    };
+    gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
 
     const context = gsap.context(() => {
-      gsap.set([frontend.current, backend.current, finalCopy.current], { autoAlpha: 0, y: 22 });
-      gsap.set(title.current, { autoAlpha: 1, y: 0 });
+      gsap.set([frontendRef.current, backendRef.current, endingRef.current], {
+        autoAlpha: 0,
+        y: 20,
+      });
+      gsap.set(progressRef.current, { scaleX: 0 });
+
       const timeline = gsap.timeline({
         defaults: { ease: "none" },
-        scrollTrigger: { trigger: rootEl, start: "top top", end: "bottom bottom", scrub: 1.1, pin: stageEl, anticipatePin: 1, invalidateOnRefresh: true },
+        scrollTrigger: {
+          trigger: root,
+          start: "top top",
+          end: "bottom bottom",
+          scrub: 1.15,
+          pin: stage,
+          anticipatePin: 1,
+          invalidateOnRefresh: true,
+        },
       });
+
       timeline
-        .to(uniforms.uRevealBlack, { value: .51, duration: .48 }, 0.02)
-        .to(frontend.current, { autoAlpha: 1, y: 0, duration: .07 }, .25)
-        .to(frontend.current, { autoAlpha: 0, y: -16, duration: .06 }, .43)
-        .to(stageEl, { backgroundColor: "#080808", color: "#f0eee8", duration: .25 }, .43)
-        .to(uniforms.uDark, { value: 1, duration: .3 }, .43)
-        .to(uniforms.uRevealWhite, { value: .51, duration: .47 }, .44)
-        .to(backend.current, { autoAlpha: 1, y: 0, duration: .08 }, .64)
-        .to(backend.current, { autoAlpha: 0, y: -16, duration: .06 }, .81)
-        .to(title.current, { autoAlpha: 0, y: -24, duration: .07 }, .83)
-        .to(finalCopy.current, { autoAlpha: 1, y: 0, duration: .12 }, .88);
-    }, rootEl);
+        .to(uniforms.uRevealBlack, { value: 1, duration: 0.46 }, 0.03)
+        .to(frontendRef.current, { autoAlpha: 1, y: 0, duration: 0.07 }, 0.28)
+        .to(frontendRef.current, { autoAlpha: 0, y: -14, duration: 0.06 }, 0.43)
+        .to(stage, { backgroundColor: "#080808", color: "#f0eee8", duration: 0.22 }, 0.44)
+        .to(uniforms.uRevealWhite, { value: 1, duration: 0.48 }, 0.48)
+        .to(backendRef.current, { autoAlpha: 1, y: 0, duration: 0.08 }, 0.67)
+        .to(backendRef.current, { autoAlpha: 0, y: -14, duration: 0.06 }, 0.83)
+        .to(endingRef.current, { autoAlpha: 1, y: 0, duration: 0.1 }, 0.89)
+        .to(progressRef.current, { scaleX: 1, duration: 1 }, 0);
+    }, root);
 
     const refresh = () => ScrollTrigger.refresh();
     window.addEventListener("load", refresh, { once: true });
-    const visibility = () => { if (document.hidden) cancelAnimationFrame(raf); else raf = requestAnimationFrame(render); };
-    document.addEventListener("visibilitychange", visibility);
+    const onVisibilityChange = () => {
+      if (!document.hidden) render();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    if (reducedMotion) {
+      uniforms.uRevealBlack.value = 1;
+      uniforms.uRevealWhite.value = 1;
+      stage.style.backgroundColor = "#080808";
+      stage.style.color = "#f0eee8";
+      gsap.set(endingRef.current, { autoAlpha: 1, y: 0 });
+      render();
+    }
 
     return () => {
-      disposed = true; cancelAnimationFrame(raf); observer.disconnect(); context.revert();
-      if (lenis) { gsap.ticker.remove(lenisTick); lenis.destroy(); }
-      document.removeEventListener("visibilitychange", visibility);
-      maps.black.dispose(); maps.white.dispose(); maps.grain.dispose(); material.dispose(); geometry.dispose(); renderer.dispose();
+      disposed = true;
+      resizeObserver?.disconnect();
+      context.revert();
+      window.removeEventListener("load", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      lenis?.off("scroll", onLenisScroll);
+      lenis?.destroy();
+      gsap.ticker.remove(tick);
+      ScrollTrigger.getAll().forEach((trigger) => {
+        if (trigger.trigger === root) trigger.kill();
+      });
+      textures.black.dispose();
+      textures.white.dispose();
+      textures.grain.dispose();
+      material.dispose();
+      geometry.dispose();
+      renderer.dispose();
     };
   }, []);
 
   return (
-    <section className="hero-scroll" id="top" ref={root} aria-label="DUALITY introduction">
-      <div className="hero-stage" ref={stage}>
-        <canvas ref={canvas} className="hero-webgl" aria-hidden="true" />
-        <header className="site-nav"><a className="wordmark" href="#top">DUALITY<span>®</span></a><span className="nav-owner">William Ferrant / Independent developer</span><nav><a href="#work">Work</a><a href="#about">About</a><a href="#contact">Contact ↗</a></nav></header>
-        <div className="hero-title" ref={title}><p className="eyebrow">INDEPENDENT FULLSTACK DEVELOPER</p><h1>DUALITY</h1><p className="tagline">Two sides. One vision.</p></div>
-        <div className="hero-caption caption-light" ref={frontend}><span>01 / FRONTEND</span><strong>The visible side.</strong><p>Where ideas become experiences.</p></div>
-        <div className="hero-caption caption-dark" ref={backend}><span>02 / BACKEND</span><strong>The invisible side.</strong><p>Where logic becomes reality.</p></div>
-        <div className="hero-final" ref={finalCopy}><p>Two sides.<br/><em>One vision.</em></p><span>William Ferrant / Fullstack Developer</span></div>
-        <div className="scroll-indicator"><span>SCROLL TO EXPLORE</span><i /></div>
-        <div className="hero-progress"><span /></div>
+    <section className="hero-scroll" id="top" ref={rootRef} aria-label="DUALITY introduction">
+      <div className="hero-stage" ref={stageRef}>
+        <canvas ref={canvasRef} className="hero-webgl" aria-hidden="true" />
+        <header className="site-nav">
+          <a className="wordmark" href="#top" aria-label="DUALITY home">DUALITY<span>®</span></a>
+          <span className="nav-owner">William Ferrant / Independent developer</span>
+          <nav aria-label="Main navigation">
+            <a href="#work">Work</a>
+            <a href="#about">About</a>
+            <a href="#contact">Contact ↗</a>
+          </nav>
+        </header>
+
+        <div className="hero-intro" ref={introRef}>
+          <p>INDEPENDENT FULLSTACK DEVELOPER</p>
+          <h1>Design &amp;<br /><em>engineering</em></h1>
+          <span>Two sides. One vision.</span>
+        </div>
+
+        <div className="hero-caption caption-light" ref={frontendRef}>
+          <span>01 / FRONTEND</span>
+          <strong>The visible side.</strong>
+          <p>Where ideas become experiences.</p>
+        </div>
+
+        <div className="hero-caption caption-dark" ref={backendRef}>
+          <span>02 / BACKEND</span>
+          <strong>The invisible side.</strong>
+          <p>Where logic becomes reality.</p>
+        </div>
+
+        <div className="hero-ending" ref={endingRef}>
+          <p>DUALITY</p>
+          <span>Two sides. One vision. — William Ferrant</span>
+        </div>
+
+        <div className="scroll-indicator" aria-hidden="true">
+          <span>SCROLL TO EXPLORE</span>
+          <i />
+        </div>
+        <div className="hero-progress" aria-hidden="true"><span ref={progressRef} /></div>
       </div>
     </section>
   );
