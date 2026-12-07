@@ -21,15 +21,18 @@ const smoothstep = (a: number, b: number, value: number) => {
   const t = clamp((value - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
+const INK_TEXTURE_SIZE = 1400;
+const INK_RADIUS = 545;
+
 const random = (seed: number) => {
   const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
   return value - Math.floor(value);
 };
 
 function createInkTextures(): TextureSet {
-  const size = 1400;
+  const size = INK_TEXTURE_SIZE;
   const center = size / 2;
-  const radius = 545;
+  const radius = INK_RADIUS;
   const makeCanvas = () => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
@@ -270,7 +273,6 @@ const fragmentShader = [
   "uniform sampler2D uGrain;",
   "uniform float uRevealBlack;",
   "uniform float uRevealWhite;",
-  "uniform vec2 uResolution;",
   "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
   "float noise(vec2 p){",
   "  vec2 i = floor(p); vec2 f = fract(p);",
@@ -409,7 +411,6 @@ export function HeroExperience() {
       uGrain: { value: textures.grain },
       uRevealBlack: { value: 0 },
       uRevealWhite: { value: 0 },
-      uResolution: { value: new THREE.Vector2(stage.clientWidth, stage.clientHeight) },
     };
 
     material = new THREE.ShaderMaterial({
@@ -434,9 +435,8 @@ export function HeroExperience() {
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
       backdropMesh.scale.set(aspect, 1, 1);
-      uniforms.uResolution.value.set(width, height);
       const diameter = Math.min(height * 0.78, width * (width < 700 ? 0.88 : 0.56));
-      const textureScale = 1400 / (545 * 2);
+      const textureScale = INK_TEXTURE_SIZE / (INK_RADIUS * 2);
       const worldDiameter = (diameter / height) * 2 * textureScale;
       mesh.scale.set(worldDiameter, worldDiameter, 1);
       renderer.render(scene, camera);
@@ -453,11 +453,10 @@ export function HeroExperience() {
     const lenisInstance = reducedMotion
       ? undefined
       : new Lenis({
-          duration: 1.12,
           smoothWheel: true,
           wheelMultiplier: 0.9,
           touchMultiplier: 1.2,
-          lerp: 0.085,
+          lerp: 0.1,
           anchors: true,
         });
     lenis = lenisInstance;
@@ -495,7 +494,7 @@ export function HeroExperience() {
           trigger: root,
           start: "top top",
           end: "bottom bottom",
-          scrub: 1.15,
+          scrub: 0.45,
           invalidateOnRefresh: true,
         },
         onUpdate: render,
