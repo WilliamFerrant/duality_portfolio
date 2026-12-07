@@ -44,9 +44,9 @@ function makeCanvas(size: number) {
   return canvas;
 }
 
-function makeTexture(canvas: HTMLCanvasElement, isMask = false) {
+function makeTexture(canvas: HTMLCanvasElement) {
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = isMask ? THREE.NoColorSpace : THREE.NoColorSpace;
+  texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
@@ -105,9 +105,9 @@ function createSandTextures(): SandTextures {
   grainContext.putImageData(pixels, 0, 0);
 
   return {
-    blackMask: makeTexture(blackCanvas, true),
-    whiteMask: makeTexture(whiteCanvas, true),
-    dots: makeTexture(dotsCanvas, true),
+    blackMask: makeTexture(blackCanvas),
+    whiteMask: makeTexture(whiteCanvas),
+    dots: makeTexture(dotsCanvas),
     grain: makeTexture(grainCanvas),
   };
 }
@@ -208,8 +208,8 @@ const symbolFragmentShader = [
   "  float blackDistance = length(blackFocus);",
   "  float whiteDistance = length(whiteFocus);",
   "  float flowWarp = (fbm(uv * 8.0) - 0.5) * 1.8 + (noise(uv * 23.0) - 0.5) * 0.24;",
-  "  float blackFlow = blackDistance * 25.0 + sin(blackAngle * 2.0) * 0.52 + flowWarp;",
-  "  float whiteFlow = whiteDistance * 25.0 - sin(whiteAngle * 2.0) * 0.52 + flowWarp;",
+  "  float blackFlow = blackDistance * 17.0 + sin(blackAngle * 2.0) * 0.52 + flowWarp;",
+  "  float whiteFlow = whiteDistance * 17.0 - sin(whiteAngle * 2.0) * 0.52 + flowWarp;",
   "  float blackRake = sin(blackFlow * 6.2831853 * 1.22);",
   "  float whiteRake = sin(whiteFlow * 6.2831853 * 1.22);",
   "  float microNoise = texture2D(uGrain, uv * vec2(3.3, 3.3)).r - 0.5;",
