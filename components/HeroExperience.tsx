@@ -335,6 +335,7 @@ export function HeroExperience() {
   const backendRef = useRef<HTMLDivElement | null>(null);
   const endingRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLSpanElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -455,6 +456,7 @@ export function HeroExperience() {
           wheelMultiplier: 0.9,
           touchMultiplier: 1.2,
           lerp: 0.085,
+          anchors: true,
         });
     lenis = lenisInstance;
 
@@ -474,7 +476,7 @@ export function HeroExperience() {
         uniforms.uRevealWhite.value = 1;
         backdropUniforms.uDark.value = 1;
         stage.style.color = "#f0eee8";
-        gsap.set([introRef.current, frontendRef.current, backendRef.current], { autoAlpha: 0 });
+        gsap.set([introRef.current, frontendRef.current, backendRef.current, scrollRef.current], { autoAlpha: 0 });
         gsap.set(endingRef.current, { autoAlpha: 1, y: 0 });
         return;
       }
@@ -484,6 +486,7 @@ export function HeroExperience() {
         y: 20,
       });
       gsap.set(progressRef.current, { scaleX: 0 });
+      gsap.set(scrollRef.current, { autoAlpha: 1 });
 
       const timeline = gsap.timeline({
         defaults: { ease: "none" },
@@ -500,6 +503,7 @@ export function HeroExperience() {
 
       timeline
         .to(uniforms.uRevealBlack, { value: 1, duration: 0.46 }, 0.03)
+        .to(scrollRef.current, { autoAlpha: 0, duration: 0.06 }, 0.06)
         .to(introRef.current, { autoAlpha: 0, y: -18, duration: 0.08 }, 0.38)
         .to(frontendRef.current, { autoAlpha: 1, y: 0, duration: 0.07 }, 0.28)
         .to(frontendRef.current, { autoAlpha: 0, y: -14, duration: 0.06 }, 0.43)
@@ -579,7 +583,7 @@ export function HeroExperience() {
           <span>Two sides. One vision. — William Ferrant</span>
         </div>
 
-        <div className="scroll-indicator" aria-hidden="true">
+        <div className="scroll-indicator" ref={scrollRef} aria-hidden="true">
           <span>SCROLL TO EXPLORE</span>
           <i />
         </div>
