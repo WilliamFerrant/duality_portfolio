@@ -495,8 +495,6 @@ export function HeroExperience() {
           start: "top top",
           end: "bottom bottom",
           scrub: 1.15,
-          pin: stage,
-          anticipatePin: 1,
           invalidateOnRefresh: true,
         },
       });
