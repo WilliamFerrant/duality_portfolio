@@ -515,6 +515,7 @@ export function HeroExperience() {
         .to(endingRef.current, { autoAlpha: 1, y: 0, duration: 0.1 }, 0.89)
         .to(progressRef.current, { scaleX: 1, duration: 1 }, 0);
     }, root);
+    render();
 
     const refresh = () => { ScrollTrigger.refresh(); render(); };
     window.addEventListener("load", refresh, { once: true });
